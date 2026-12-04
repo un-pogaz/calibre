@@ -45,7 +45,7 @@ from calibre.utils.resources import get_path as P
 if TYPE_CHECKING:
     import ctypes
     import logging
-    from collections.abc import Collection, Iterator, Mapping
+    from collections.abc import Collection, Iterator, Mapping, Sequence
     from datetime import date
 
     from calibre.type_hints import PrintKwargs
@@ -184,6 +184,16 @@ def sanitize_file_name(name: str | bytes, substitute: str | bytes = '_') -> str:
 
 
 sanitize_file_name2 = sanitize_file_name_unicode = sanitize_file_name
+
+
+def common_prefix_index(strings: Collection[str]) -> int:
+    "Index of the character-wise common prefix in the given list"
+    return next((i for i, s in enumerate(zip(*strings)) if len(set(s)) != 1), min(map(len, strings)))
+
+
+def common_prefix(strings: Sequence[str]) -> str:
+    "Common prefix inside the given list"
+    return strings[0][: common_prefix_index(strings)]
 
 
 class CommandLineError(Exception):
