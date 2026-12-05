@@ -276,11 +276,29 @@ def get_database(mi: Metadata | None, name: str | None) -> LibraryDatabase | Non
     return db
 
 
+DOC_GUI_ONLY = translate_ffml('This function works only in the GUI.')
+DOC_GUI_ONLY_DEVICE = translate_ffml('''
+This function works only in the GUI. If you want to use these values in save-to-disk
+or send-to-device templates then you must make a custom "Column built from
+other columns", use the function in that column's template, and use that
+column's value in your save/send templates.
+''')
+DOC_GUI_ONLY_SERVER = translate_ffml('This function works only in the GUI and the content server.')
+
+EXTRA_DOCS_LINE = 279
+EXTRA_DOCS = [
+    DOC_GUI_ONLY,
+    DOC_GUI_ONLY_DEVICE,
+    DOC_GUI_ONLY_SERVER,
+]
+
+
 class FormatterFunction:
     name = 'no name provided'
     category = UNKNOWN
     arg_count = 0
     aliases = []
+    extra_docs: list[TranslatedStringWithRaw | str] = []
     object_type = StoredObjectType.PythonFunction
     _cached_program_text = None
 
@@ -291,23 +309,39 @@ class FormatterFunction:
         names = ', '.join(f'``{a}()``' for a in [*self.aliases, self.name])
         return ('Aliases: {}' if in_english else _('Aliases: {}')).format(names)
 
-    def _doc_with_aliases(self) -> str:
+    def _doc_final(self) -> str:
         doc = self.__doc__getter__()
-        if not self.aliases:
+        if not self.aliases and not self.extra_docs:
             return doc
         if isinstance(doc, TranslatedStringWithRaw):
             # Must return a TranslatedStringWithRaw as the documentation
             # viewers/editors use its untranslated variants
-            return doc.with_paragraph_appended(self._aliases_paragraph(in_english=True), self._aliases_paragraph())
-        return f'{doc.rstrip()}\n\n{self._aliases_paragraph()}'
+            if self.extra_docs:
+                for p in self.extra_docs:
+                    if isinstance(p, TranslatedStringWithRaw):
+                        doc = doc.with_paragraph_appended(doc.formatted_english, doc.formatted_other)
+                    else:
+                        doc.with_paragraph_appended(p, p)
+            if self.aliases:
+                doc = doc.with_paragraph_appended(self._aliases_paragraph(in_english=True), self._aliases_paragraph())
+            return doc
+        msg = [doc.strip()]
+        for p in self.extra_docs:
+            if isinstance(p, TranslatedStringWithRaw):
+                msg.append(p.formatted_other)
+            else:
+                msg.append(p)
+        if self.aliases:
+            msg.append(self._aliases_paragraph())
+        return '\n\n'.join(msg)
 
     @property
     def doc(self) -> str:
-        return self._doc_with_aliases()
+        return self._doc_final()
 
     @property
     def __doc__(self) -> str:
-        return self._doc_with_aliases()
+        return self._doc_final()
 
     @property
     def program_text(self) -> str:
@@ -1478,6 +1512,7 @@ class BuiltinApproximateFormats(BuiltinFormatterFunction):
     name = 'approximate_formats'
     arg_count = 0
     category = DB_FUNCS
+    extra_docs = [DOC_GUI_ONLY_DEVICE]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
@@ -1488,11 +1523,6 @@ file system, there is no guarantee that the list is correct, although it
 probably is. Note that resulting format names are always uppercase, as in EPUB.
 The ``approximate_formats()`` function is much faster than the ``formats_...``
 functions.
-
-This function works only in the GUI. If you want to use these values in save-to-disk
-or send-to-device templates then you must make a custom "Column built from
-other columns", use the function in that column's template, and use that
-column's value in your save/send templates.
 '''
         )
 
@@ -2025,16 +2055,12 @@ class BuiltinBooksize(BuiltinFormatterFunction):
     name = 'booksize'
     arg_count = 0
     category = GET_FROM_METADATA
+    extra_docs = [DOC_GUI_ONLY]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
             r'''
-``booksize()`` -- returns the value of the calibre ``size`` field. Returns '' if the book has no formats.[/]
-
-This function works only in the GUI. If you want to use this value in save-to-disk
-or send-to-device templates then you must make a custom "Column built from
-other columns", use the function in that column's template, and use that
-column's value in your save/send templates
+``booksize()`` -- returns the value of the calibre ``size`` field. Returns '' if the book has no formats.
 '''
         )
 
@@ -2055,15 +2081,13 @@ class BuiltinOndevice(BuiltinFormatterFunction):
     name = 'ondevice'
     arg_count = 0
     category = GET_FROM_METADATA
+    extra_docs = [DOC_GUI_ONLY]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
             r'''
 ``ondevice()`` -- return the string ``'Yes'`` if ``ondevice`` is set, otherwise
-return the empty string.[/] This function works only in the GUI. If you want to use
-this value in save-to-disk or send-to-device templates then you must make a
-custom "Column built from other columns", use the function in that column\'s
-template, and use that column\'s value in your save/send templates.
+return the empty string.
 '''
         )
 
@@ -2079,13 +2103,13 @@ class BuiltinAnnotationCount(BuiltinFormatterFunction):
     name = 'annotation_count'
     arg_count = 0
     category = DB_FUNCS
+    extra_docs = [DOC_GUI_ONLY_SERVER]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
             r'''
 ``annotation_count()`` -- return the total number of annotations of all types
-attached to the current book.[/] This function works only in the GUI and the
-content server.
+attached to the current book.
 '''
         )
 
@@ -2098,6 +2122,7 @@ class BuiltinIsMarked(BuiltinFormatterFunction):
     name = 'is_marked'
     arg_count = 0
     category = GET_FROM_METADATA
+    extra_docs = [DOC_GUI_ONLY]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
@@ -2105,7 +2130,7 @@ class BuiltinIsMarked(BuiltinFormatterFunction):
 ``is_marked()`` -- check whether the book is `marked` in calibre.[/] If it is then
 return the value of the mark, either ``'true'`` (lower case) or a comma-separated
 list of named marks. Returns ``''`` (the empty string) if the book is
-not marked. This function works only in the GUI.
+not marked.
 '''
         )
 
@@ -2861,15 +2886,13 @@ class BuiltinVirtualLibraries(BuiltinFormatterFunction):
     name = 'virtual_libraries'
     arg_count = 0
     category = GET_FROM_METADATA
+    extra_docs = [DOC_GUI_ONLY_DEVICE]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
             r'''
 ``virtual_libraries()`` -- return a comma-separated list of Virtual libraries that
-contain this book.[/] This function works only in the GUI. If you want to use these
-values in save-to-disk or send-to-device templates then you must make a custom
-`Column built from other columns`, use the function in that column's template,
-and use that column's value in your save/send templates.
+contain this book.
 '''
         )
 
@@ -2886,6 +2909,7 @@ class BuiltinCurrentVirtualLibraryName(BuiltinFormatterFunction):
     name = 'current_virtual_library_name'
     arg_count = 0
     category = GET_FROM_METADATA
+    extra_docs = [DOC_GUI_ONLY]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
@@ -2896,7 +2920,6 @@ is preserved. Example:
 [CODE]
 program: current_virtual_library_name()
 [/CODE]
-This function works only in the GUI.
 '''
         )
 
@@ -2908,15 +2931,13 @@ class BuiltinUserCategories(BuiltinFormatterFunction):
     name = 'user_categories'
     arg_count = 0
     category = GET_FROM_METADATA
+    extra_docs = [DOC_GUI_ONLY_DEVICE]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
             r'''
 ``user_categories()`` -- return a comma-separated list of the user categories that
-contain this book.[/] This function works only in the GUI. If you want to use these
-values in save-to-disk or send-to-device templates then you must make a custom
-`Column built from other columns`, use the function in that column's template,
-and use that column's value in your save/send templates
+contain this book.[/]
 '''
         )
 
@@ -2953,6 +2974,7 @@ class BuiltinGetLink(BuiltinFormatterFunction):
     name = 'get_link'
     arg_count = 2
     category = DB_FUNCS
+    extra_docs = [DOC_GUI_ONLY_SERVER]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
@@ -2979,7 +3001,6 @@ program:
 ans
 [/CODE]
 [/LIST]
-This function works only in the GUI and the content server.
 '''
         )
 
@@ -3065,6 +3086,7 @@ class BuiltinConnectedDeviceName(BuiltinFormatterFunction):
     name = 'connected_device_name'
     arg_count = 1
     category = GET_FROM_METADATA
+    extra_docs = [DOC_GUI_ONLY]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
@@ -3072,7 +3094,7 @@ class BuiltinConnectedDeviceName(BuiltinFormatterFunction):
 ``connected_device_name(storage_location_key)`` -- if a device is connected then
 return the device name, otherwise return the empty string.[/] Each storage location
 on a device has its own device name. The ``storage_location_key`` names are
-``'main'``, ``'carda'`` and ``'cardb'``. This function works only in the GUI.
+``'main'``, ``'carda'`` and ``'cardb'``.
 '''
         )
 
@@ -3108,6 +3130,7 @@ class BuiltinConnectedDeviceUUID(BuiltinFormatterFunction):
     name = 'connected_device_uuid'
     arg_count = 1
     category = GET_FROM_METADATA
+    extra_docs = [DOC_GUI_ONLY]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
@@ -3115,8 +3138,7 @@ class BuiltinConnectedDeviceUUID(BuiltinFormatterFunction):
 ``connected_device_uuid(storage_location_key)`` -- if a device is connected then
 return the device uuid (unique id), otherwise return the empty string.[/] Each
 storage location on a device has a different uuid. The ``storage_location_key``
-location names are ``'main'``, ``'carda'`` and ``'cardb'``. This function works
-only in the GUI.
+location names are ``'main'``, ``'carda'`` and ``'cardb'``.
 '''
         )
 
@@ -3446,6 +3468,7 @@ class BuiltinBookCount(BuiltinFormatterFunction):
     name = 'book_count'
     arg_count = 2
     category = DB_FUNCS
+    extra_docs = [DOC_GUI_ONLY_SERVER]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
@@ -3458,7 +3481,7 @@ such as looking for series with only one book. It cannot be used in composite
 columns unless the tweak ``allow_template_database_functions_in_composites`` is
 set to True. ``query`` uses the
 [URL href="https://manual.calibre-ebook.com/gui.html#the-search-interface"]
-calibre search syntax[/URL]. It can be used only in the GUI.
+calibre search syntax[/URL].
 
 For example this template search uses this function and its companion to find all series with only one book:
 [LIST]
@@ -3492,7 +3515,6 @@ Using a stored template instead of putting the template into the search
 eliminates problems caused by the requirement to escape quotes in search
 expressions.
 [/LIST]
-This function can be used only in the GUI and the content server.
 '''
         )
 
@@ -3519,6 +3541,7 @@ class BuiltinBookValues(BuiltinFormatterFunction):
     name = 'book_values'
     arg_count = 4
     category = DB_FUNCS
+    extra_docs = [DOC_GUI_ONLY_SERVER]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
@@ -3532,7 +3555,7 @@ searches that combine information from many books such as looking for series
 with only one book. It cannot be used in composite columns unless the tweak
 ``allow_template_database_functions_in_composites`` is set to True. ``query`` uses the
 [URL href="https://manual.calibre-ebook.com/gui.html#the-search-interface"]
-calibre search syntax[/URL]. This function can be used only in the GUI and the content server.
+calibre search syntax[/URL].
 '''
         )
 
@@ -3566,6 +3589,7 @@ class BuiltinHasExtraFiles(BuiltinFormatterFunction):
     name = 'has_extra_files'
     arg_count = -1
     category = DB_FUNCS
+    extra_docs = [DOC_GUI_ONLY_SERVER]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
@@ -3575,7 +3599,6 @@ the empty string. [/] If the optional parameter ``pattern`` (a regular expressio
 is supplied then the list is filtered to files that match ``pattern`` before the
 files are counted. The pattern match is case insensitive. See also the functions
 :ref:`extra_file_names`, :ref:`extra_file_size` and :ref:`extra_file_modtime`.
-This function can be used only in the GUI and the content server.
 '''
         )
 
@@ -3599,6 +3622,7 @@ class BuiltinExtraFileNames(BuiltinFormatterFunction):
     name = 'extra_file_names'
     arg_count = -1
     category = DB_FUNCS
+    extra_docs = [DOC_GUI_ONLY_SERVER]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
@@ -3608,8 +3632,7 @@ extra files in the book's ``data/`` folder.[/] If the optional parameter
 ``pattern``, a regular expression, is supplied then the list is filtered to
 files that match ``pattern``. The pattern match is case insensitive. See also
 the functions :ref:`has_extra_files`, :ref:`extra_file_modtime` and
-:ref:`extra_file_size`. This function can be used only in the GUI and the
-content server.
+:ref:`extra_file_size`.
 '''
         )
 
@@ -3634,6 +3657,7 @@ class BuiltinExtraFileSize(BuiltinFormatterFunction):
     name = 'extra_file_size'
     arg_count = 1
     category = DB_FUNCS
+    extra_docs = [DOC_GUI_ONLY_SERVER]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
@@ -3641,8 +3665,7 @@ class BuiltinExtraFileSize(BuiltinFormatterFunction):
 ``extra_file_size(file_name)`` -- returns the size in bytes of the extra file
 ``file_name`` in the book's ``data/`` folder if it exists, otherwise ``-1``.[/] See
 also the functions :ref:`has_extra_files`, :ref:`extra_file_names` and
-:ref:`extra_file_modtime`. This function can be used only in the GUI and the
-content server.
+:ref:`extra_file_modtime`.
 '''
         )
 
@@ -3664,6 +3687,7 @@ class BuiltinExtraFileModtime(BuiltinFormatterFunction):
     name = 'extra_file_modtime'
     arg_count = 2
     category = DB_FUNCS
+    extra_docs = [DOC_GUI_ONLY_SERVER]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
@@ -3675,7 +3699,6 @@ exists, otherwise ``-1``. The modtime is formatted according to
 the empty string, returns the modtime as the floating point number of seconds
 since the epoch.  See also the functions :ref:`has_extra_files`,
 :ref:`extra_file_names` and :ref:`extra_file_size`. The epoch is OS dependent.
-This function can be used only in the GUI and the content server.
 '''
         )
 
@@ -3700,6 +3723,7 @@ class BuiltinGetNote(BuiltinFormatterFunction):
     name = 'get_note'
     arg_count = 3
     category = DB_FUNCS
+    extra_docs = [DOC_GUI_ONLY_SERVER]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
@@ -3721,7 +3745,6 @@ program:
     get_note('authors', 'Isaac Asimov', 1)
 [/CODE]
 [/LIST]
-This function works only in the GUI and the content server.
 '''
         )
 
@@ -3770,6 +3793,7 @@ class BuiltinHasNote(BuiltinFormatterFunction):
     name = 'has_note'
     arg_count = 2
     category = DB_FUNCS
+    extra_docs = [DOC_GUI_ONLY_SERVER]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
@@ -3797,7 +3821,6 @@ values in ``field_name``. Example:
 [CODE]
     list_count(has_note('authors', ''), '&') ==# list_count_field('authors')
 [/CODE]
-This function works only in the GUI and the content server.
 '''
         )
 
@@ -4315,14 +4338,13 @@ class BuiltinSelectedBooks(BuiltinFormatterFunction):
     name = 'selected_books'
     arg_count = 0
     category = GUI_FUNCTIONS
+    extra_docs = [DOC_GUI_ONLY]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
             r'''
 ``selected_books([sorted_by, ascending])`` -- returns a list of book ids in
 selection order for the currently selected books.
-
-This function can be used only in the GUI.
 '''
         )
 
@@ -4342,18 +4364,17 @@ class BuiltinSortBookIds(BuiltinFormatterFunction):
     name = 'sort_book_ids'
     arg_count = -1
     category = GUI_FUNCTIONS
+    extra_docs = [DOC_GUI_ONLY]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
             r'''
 ``sort_book_ids(book_ids, sorted_by, ascending [, sorted_by, ascending]*)`` --
 returns the list of book ids sorted by the column specified by the lookup name
-in ``sorted_by`` in the order specified by ``ascending``. If ``ascending`` is
+in ``sorted_by`` in the order specified by ``ascending``.[/] If ``ascending`` is
 ``'1'`` then the books are sorted by the value in the 'sorted_by' column in
 ascending order, otherwise in descending order. You can have multiple pairs of
 ``sorted_by, ascending``. The first pair specifies the major order.
-
-This function can be used only in the GUI.
 '''
         )
 
@@ -4382,14 +4403,13 @@ class BuiltinSelectedColumn(BuiltinFormatterFunction):
     name = 'selected_column'
     arg_count = 0
     category = GUI_FUNCTIONS
+    extra_docs = [DOC_GUI_ONLY]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
             r'''
 ``selected_column()`` -- returns the lookup name of the column containing the currently
 selected cell. It returns ``''`` if no cell is selected.
-
-This function can be used only in the GUI.
 '''
         )
 
@@ -4457,14 +4477,13 @@ class BuiltinShowDialog(BuiltinFormatterFunction):
     name = 'show_dialog'
     arg_count = 1
     category = GUI_FUNCTIONS
+    extra_docs = [DOC_GUI_ONLY]
 
     def __doc__getter__(self) -> TranslatedStringWithRaw:
         return translate_ffml(
             r'''
 ``show_dialog(html_or_text)`` -- show a dialog containing the html or text. The
 function returns ``'1'`` if the user presses OK, ``''`` if Cancel.
-
-This function can be used only in the GUI.
 '''
         )
 
